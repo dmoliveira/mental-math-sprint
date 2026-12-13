@@ -1029,6 +1029,24 @@
 
   .example-card strong:has([hidden])::after { content: "?"; color: var(--primary); }
   #warmup-answer { color: var(--primary); }
+  .warmup-try {
+    display: grid;
+    width: min(100%, 282px);
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 6px;
+  }
+  .warmup-try input, .warmup-try button {
+    border-radius: 12px;
+    min-height: 44px;
+    font-weight: 720;
+    padding: 7px 13px;
+    text-align: center;
+  }
+  .warmup-try input { width: 100%; min-width: 0; color: var(--ink); background: var(--surface); border: 1px solid var(--primary); font-size: 1rem; }
+  .warmup-try input::placeholder { color: var(--muted); opacity: 1; }
+  .warmup-try button { color: var(--surface); background: var(--primary); }
+  #warmup-feedback { color: var(--ink); font-size: .88rem; font-weight: 650; }
+  #warmup-feedback:empty { position: absolute; }
   .warmup-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
   .warmup-actions button {
     min-height: 44px;
@@ -4200,6 +4218,16 @@
 }
 
 @media (max-width: 360px) {
+  .setup-launch-card > .card-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .setup-launch-card { padding-top: 10px; }
+  .setup-disclosure > summary { min-height: 48px; }
   .setup-launch-card > .setup-disclosure > summary small { display: none; }
   .setup-hero { padding: 10px 14px; }
   .setup-hero::before { width: 51%; }

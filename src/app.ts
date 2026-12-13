@@ -23,6 +23,7 @@ import {
   formatDuration,
   getCurrentProblemElapsedMs,
   getElapsedMs,
+  normalizeAnswer,
   pauseSession,
   resumeSession,
   restartReviewSession,
@@ -254,6 +255,9 @@ export class MathTrainingApp {
       case 'question-count':
         this.setQuestionCount(Number(actionElement.dataset.value))
         break
+      case 'check-warmup':
+        this.checkWarmup()
+        break
       case 'show-warmup': {
         const answer = this.root.querySelector<HTMLElement>('#warmup-answer')
         if (!answer) break
@@ -442,6 +446,11 @@ export class MathTrainingApp {
   private readonly handleInput = (event: Event): void => {
     const target = event.target
     if (!(target instanceof HTMLInputElement)) return
+    if (target.id === 'warmup-guess') {
+      const feedback = this.root.querySelector('#warmup-feedback')
+      if (feedback) feedback.textContent = ''
+      return
+    }
 
     if (target.id === 'answer-input') {
       const session = this.state.session
@@ -485,6 +494,11 @@ export class MathTrainingApp {
 
   private readonly handleKeydown = (event: KeyboardEvent): void => {
     const target = event.target
+    if (target instanceof HTMLInputElement && target.id === 'warmup-guess' && event.key === 'Enter') {
+      event.preventDefault()
+      this.checkWarmup()
+      return
+    }
     if (!(target instanceof HTMLInputElement) || target.id !== 'answer-input') return
 
     if (event.key === 'Escape' || event.key === '*') {
@@ -932,6 +946,18 @@ export class MathTrainingApp {
     `
   }
 
+  private checkWarmup(): void {
+    const field = this.root.querySelector<HTMLInputElement>('#warmup-guess')
+    const answer = this.root.querySelector('#warmup-answer')?.textContent
+    const feedback = this.root.querySelector('#warmup-feedback')
+    if (!field || !answer || !feedback) return
+    const guess = normalizeAnswer(field.value)
+    feedback.textContent = !guess ? 'Enter a number.' : guess.replace(/^0+(?=\d)/, '') === answer
+      ? 'Correct! Try another example or start your sprint.'
+      : 'Not quite. Try again or show the answer.'
+    field.select()
+  }
+
   private renderExample(config: TrainingConfig, errors: string[]): string {
     if (errors.length > 0) {
       return `
@@ -952,6 +978,11 @@ export class MathTrainingApp {
       <aside class="example-card" aria-label="Unscored warm-up">
         <span class="example-card__label">Warm-up · Unscored</span>
         <strong aria-live="polite"><span aria-label="${escapeHtml(speakExpression(problem))}">${escapeHtml(formatExpression(problem))}</span> = <span id="warmup-answer" hidden>${escapeHtml(problem.answer)}</span></strong>
+        <div class="warmup-try">
+          <input id="warmup-guess" inputmode="numeric" autocomplete="off" maxlength="80" aria-label="Warm-up answer" placeholder="Your answer" aria-describedby="warmup-feedback" />
+          <button type="button" data-action="check-warmup">Check ✓</button>
+        </div>
+        <output id="warmup-feedback" for="warmup-guess"></output>
         <div class="warmup-actions">
           <button type="button" data-action="show-warmup" aria-expanded="false" aria-controls="warmup-answer">Show answer</button>
           <button type="button" data-action="next-warmup">Next example <span aria-hidden="true">↻</span></button>
