@@ -113,6 +113,7 @@ export class MathTrainingApp {
   private setupDestination: SetupDestination = 'practice'
   private customizeSetupOpen = false
   private advancedSetupOpen = false
+  private warmupIndex = 0
   private pendingResultSave: Promise<void> | null = null
 
   constructor(root: HTMLElement, dependencies: AppDependencies = {}) {
@@ -149,7 +150,6 @@ export class MathTrainingApp {
     document.addEventListener('pointerdown', this.handleAppearancePointerDown)
     document.addEventListener('visibilitychange', this.handleVisibilityChange)
     window.addEventListener('beforeunload', this.handleBeforeUnload)
-    this.timerId = window.setInterval(this.handleTimerTick, 250)
 
     this.render(this.state.view === 'setup' ? { event: 'setup-enter' } : this.state.view === 'practice' ? { event: 'practice-enter' } : undefined)
     if (this.currentResult) this.queueCompletedResultSave(this.currentResult)
@@ -252,7 +252,20 @@ export class MathTrainingApp {
         this.useKeypad(actionElement.dataset.key ?? '', actionElement)
         break
       case 'question-count':
-        this.setQuestionCount(actionElement.dataset.value ?? '', actionElement)
+        this.setQuestionCount(Number(actionElement.dataset.value))
+        break
+      case 'show-warmup': {
+        const answer = this.root.querySelector<HTMLElement>('#warmup-answer')
+        if (!answer) break
+        answer.hidden = !answer.hidden
+        actionElement.textContent = answer.hidden ? 'Show answer' : 'Hide answer'
+        actionElement.setAttribute('aria-expanded', String(!answer.hidden))
+        break
+      }
+      case 'next-warmup':
+        this.warmupIndex += 1
+        this.updateSetupExample()
+        this.root.querySelector<HTMLButtonElement>('[data-action="next-warmup"]')?.focus({ preventScroll: true })
         break
       case 'start-preset': {
         const preset = practicePreset(actionElement.dataset.preset ?? '')
@@ -374,14 +387,7 @@ export class MathTrainingApp {
     }
 
     if (target.name === 'problemCount') {
-      const value = Number(target.value)
-      if (!Number.isInteger(value) || value < 1 || value > 50) return
-      this.state = { ...this.state, settings: { ...this.state.settings, problemCount: value } }
-      this.persist()
-      this.updateQuestionCountPresets()
-      this.updatePracticePresetSelection()
-      this.updateSetupExample()
-      void this.refreshHistory(this.state.settings)
+      this.setQuestionCount(Number(target.value))
       return
     }
 
@@ -451,18 +457,7 @@ export class MathTrainingApp {
     }
 
     if (target.name === 'problemCount') {
-      const value = Number(target.value)
-      if (Number.isInteger(value) && value >= 1 && value <= 50) {
-        this.state = {
-          ...this.state,
-          settings: { ...this.state.settings, problemCount: value },
-        }
-        this.persist()
-        this.updateQuestionCountPresets()
-        this.updatePracticePresetSelection()
-        this.updateSetupExample()
-        void this.refreshHistory(this.state.settings)
-      }
+      this.setQuestionCount(Number(target.value))
     }
   }
 
@@ -472,6 +467,7 @@ export class MathTrainingApp {
 
     if (form.id === 'setup-form') {
       event.preventDefault()
+      if (!form.reportValidity()) return
       if (validateConfig(this.state.settings).length > 0) return
       if (this.hasActiveSession()) {
         this.openDialog('replace-dialog')
@@ -517,15 +513,25 @@ export class MathTrainingApp {
       this.state = { ...this.state, session: resumeSession(session, this.now()) }
       this.updateTimerText()
     }
+    this.syncTimer()
   }
 
   private readonly handleBeforeUnload = (): void => {
     this.persist(true)
   }
 
+  private syncTimer(): void {
+    const running = this.state.view === 'practice' && this.hasActiveSession() && document.visibilityState === 'visible'
+    if (running && this.timerId === null) {
+      this.timerId = window.setInterval(this.handleTimerTick, 250)
+    } else if (!running && this.timerId !== null) {
+      window.clearInterval(this.timerId)
+      this.timerId = null
+    }
+  }
+
   private readonly handleTimerTick = (): void => {
-    if (this.state.view !== 'practice' || !this.state.session) return
-    this.updateTimerText()
+    if (!this.state.preferences.hideTimers) this.updateTimerText()
     const now = this.now()
     if (now - this.lastPersistedAt >= 2_000) this.persist()
   }
@@ -562,6 +568,7 @@ export class MathTrainingApp {
   }
 
   private render(intent?: MotionIntent): void {
+    this.syncTimer()
     this.root.dataset.view = this.state.view
     this.root.dataset.section = this.state.view === 'setup' ? this.setupDestination : this.state.view
     this.root.dataset.motion = intent?.event ?? 'settled'
@@ -582,9 +589,7 @@ export class MathTrainingApp {
     this.root.innerHTML = `
       <a class="skip-link" href="#main-content">Skip to main content</a>
       ${this.renderHeader()}
-      <div id="global-status" class="global-status">
-        ${this.notice ? this.renderNotice(this.notice) : ''}
-      </div>
+      <div id="global-status" class="global-status">${this.notice ? this.renderNotice(this.notice) : ''}</div>
       ${content}
       <aside class="support-card" aria-labelledby="support-heading">
         <div><p class="step-label">Keep practice accessible</p><h2 id="support-heading">Support this free project</h2><p>Every practice feature stays free. Optional contributions help maintain and improve the app.</p></div>
@@ -625,10 +630,10 @@ export class MathTrainingApp {
       this.state.view === 'practice'
         ? `<div class="header-actions">
             <button class="button button--quiet button--compact restart-action" type="button" data-action="open-restart" aria-label="Restart ${reviewing ? 'review' : 'session'}">
-              <span class="restart-action__icon" aria-hidden="true">↻</span><span class="restart-action__label">Restart</span>
+              ${icon('restart')}<span>Restart</span>
             </button>
-            <button class="button button--secondary button--compact" type="button" data-action="save-exit">
-              Save &amp; exit
+            <button class="button button--secondary button--compact" type="button" data-action="save-exit" aria-label="Save &amp; exit">
+              ${icon('exit')}<span>Save &amp; exit</span>
             </button>
           </div>`
         : ''
@@ -643,8 +648,8 @@ export class MathTrainingApp {
             <span class="brand__name">Mental Math Sprint</span>
           </button>
           <nav class="app-nav" aria-label="Primary navigation">
-            <button type="button" data-action="show-practice" ${activeDestination === 'practice' ? 'aria-current="page"' : ''}>Practice</button>
-            <button type="button" data-action="show-progress" ${activeDestination === 'progress' ? 'aria-current="page"' : ''}>Progress</button>
+            <button type="button" data-action="show-practice" ${activeDestination === 'practice' ? 'aria-current="page"' : ''}>${icon('practice')}Practice</button>
+            <button type="button" data-action="show-progress" ${activeDestination === 'progress' ? 'aria-current="page"' : ''}>${icon('progress')}Progress</button>
           </nav>
           <details class="appearance-menu">
             <summary aria-label="Appearance settings">${icon(this.state.preferences.theme === 'forest' ? 'sun' : 'moon')}<span>Appearance</span></summary>
@@ -672,7 +677,11 @@ export class MathTrainingApp {
     return `
       <main id="main-content" class="page-shell setup-page">
         <section class="setup-hero" aria-labelledby="setup-heading">
-          <div><p class="eyebrow"><span aria-hidden="true">✦</span> Focused arithmetic practice</p><h1 id="setup-heading" tabindex="-1">Start a sprint in seconds.</h1><p class="lede">Use your setup or pick a guided challenge. Everything stays private in this browser.</p></div>
+          <div>
+            <p class="eyebrow">${icon('spark')} Mental arithmetic</p>
+            <h1 id="setup-heading" tabindex="-1">Start a sprint <span>in seconds.</span></h1>
+            <p class="lede">Warm up at your own pace, then race your personal best.</p>
+          </div>
           <img class="numi numi--setup numi--pose-ready" src="${numiSrc('ready')}" alt="" width="512" height="512" aria-hidden="true" />
         </section>
 
@@ -682,17 +691,23 @@ export class MathTrainingApp {
           <form id="setup-form" class="settings-card setup-launch-card" novalidate>
             <div class="card-heading">
               <div>
-                <p class="step-label">Your current setup</p>
-                <h2>Ready when you are</h2>
+                <h2>Your sprint</h2>
               </div>
-              <span class="privacy-pill"><span aria-hidden="true">●</span> Private</span>
+              <span class="privacy-pill">${icon('lock')} Private</span>
             </div>
 
-            <div class="setup-summary"><p>${escapeHtml(formatConfigSummary(config))}</p><span>${escapeHtml(challengeDescription(config.challenge))}</span></div>
+            <div class="setup-summary" id="setup-example-host">${example}</div>
+            <div class="question-count-row">
+              <label class="number-field" for="problem-count"><span class="number-field__label">Questions</span><input id="problem-count" name="problemCount" type="number" required min="1" max="50" step="1" value="${config.problemCount}" inputmode="numeric" /></label>
+              <div class="preset-row" role="group" aria-label="Quick question counts">
+                <span class="number-field__label">Quick picks</span>
+                ${[5, 10, 20, 30].map((count) => `<button class="preset ${config.problemCount === count ? 'preset--active' : ''}" type="button" data-action="question-count" data-value="${count}" aria-pressed="${config.problemCount === count}">${count}</button>`).join('')}
+              </div>
+            </div>
             <button class="button button--primary button--large setup-start" type="submit" ${disabled(errors.length > 0)}>Start sprint <span aria-hidden="true">→</span></button>
 
             <details id="customize-setup" class="setup-disclosure" ${customizeOpen ? 'open' : ''}>
-              <summary data-action="toggle-setup-disclosure"><span>Customize setup</span><small>Operations, number size, questions, challenge, and sprint behaviour.</small></summary>
+              <summary data-action="toggle-setup-disclosure"><span>Customize setup</span><small>Operations, number size, difficulty and timers</small></summary>
               <div class="setup-disclosure__body">
 
             <fieldset class="setting-group">
@@ -712,15 +727,6 @@ export class MathTrainingApp {
                 ${this.renderDigitSelect('maxDigits', 'To', config.maxDigits)}
               </div>
               <p class="selection-note">${escapeHtml(digitRangeDescription(config))}</p>
-            </fieldset>
-
-            <fieldset class="setting-group">
-              <legend>Questions this session</legend>
-              <div class="question-count-row">
-                <label class="number-field" for="problem-count"><span class="number-field__label">Custom</span><input id="problem-count" name="problemCount" type="number" min="1" max="50" step="1" value="${config.problemCount}" inputmode="numeric" /></label>
-                <div class="preset-row" aria-label="Quick question counts">${[5, 10, 20, 30].map((count) => `<button class="preset ${config.problemCount === count ? 'preset--active' : ''}" type="button" data-action="question-count" data-value="${count}" aria-pressed="${config.problemCount === count}">${count}</button>`).join('')}</div>
-              </div>
-              <p class="selection-note">Choose any amount from 1 to 50.</p>
             </fieldset>
 
             <details id="advanced-setup" class="setup-disclosure setup-disclosure--nested" ${advancedOpen ? 'open' : ''}>
@@ -817,12 +823,11 @@ export class MathTrainingApp {
               </div>
             </details>
 
-            <div id="setup-example-host">${example}</div>
             ${errors.length > 0 ? this.renderConfigErrors(errors) : ''}
             <div class="setup-customize-action"><div><strong>Ready to practise?</strong><small>Use every setting above.</small></div><button class="button button--primary" type="submit" ${disabled(errors.length > 0)}>Start with these settings <span aria-hidden="true">→</span></button></div>
               </div>
             </details>
-            <p class="keyboard-note"><span aria-hidden="true">⌨</span> Built for keyboard and number-pad practice.</p>
+            <p class="keyboard-note">${icon('keyboard')} Built for keyboard and number-pad practice.</p>
           </form>
           ${this.renderPracticePresets()}
         </div>
@@ -848,11 +853,18 @@ export class MathTrainingApp {
     const selectedPreset = matchingPresetId(this.state.settings)
     return `
       <section class="practice-presets" aria-labelledby="practice-presets-heading">
-        <div class="practice-presets__intro"><p class="step-label">Guided challenges</p><h2 id="practice-presets-heading">Pick a ready-made sprint</h2><p>Each choice sets every option and starts immediately.</p></div>
+        <div class="practice-presets__intro"><p class="step-label">Guided challenges</p><h2 id="practice-presets-heading">Pick a ready-made sprint</h2><p>Choose a challenge to start right away.</p></div>
         <div class="practice-preset-grid">
           ${PRACTICE_PRESETS.map((preset) => {
             const active = selectedPreset === preset.id
-            return `<button class="practice-preset ${active ? 'practice-preset--active' : ''}" type="button" data-action="start-preset" data-preset="${preset.id}" aria-pressed="${active}"><span>${escapeHtml(preset.eyebrow)}</span><strong>${escapeHtml(preset.title)}</strong><small>${escapeHtml(preset.description)}</small><b>${active ? 'Matches your setup · Start' : 'Start'} <span aria-hidden="true">→</span></b></button>`
+            return `
+              <button class="practice-preset ${active ? 'practice-preset--active' : ''}" type="button" data-action="start-preset" data-preset="${preset.id}" aria-pressed="${active}">
+                <i aria-hidden="true">${icon(preset.id)}</i>
+                <span>${escapeHtml(preset.eyebrow)}</span>
+                <strong>${escapeHtml(preset.title)}</strong>
+                <small>${escapeHtml(preset.description)}</small>
+                <b aria-hidden="true">→</b>
+              </button>`
           }).join('')}
         </div>
       </section>`
@@ -931,17 +943,20 @@ export class MathTrainingApp {
     }
 
     const previewConfig = { ...cloneConfig(config), problemCount: 1 }
-    const problem = generateProblems(previewConfig, settingsSeed(config))[0]
+    const problem = generateProblems(previewConfig, settingsSeed(config) + this.warmupIndex)[0]
     if (!problem) return ''
 
-    const operationNames = config.operations.map((operation) => OPERATION_DETAILS[operation].shortLabel).join(', ')
     const largeAnswer = config.operations.includes('multiply') && config.maxDigits >= 4 && config.operatorCount >= 3
 
     return `
-      <aside class="example-card" aria-live="polite">
-        <span class="example-card__label">Live example</span>
-        <strong aria-label="${escapeHtml(speakExpression(problem))}">${escapeHtml(formatExpression(problem))}</strong>
-        <p>${config.problemCount} ${pluralize(config.problemCount, 'question')} · ${digitRangeShort(config)} · ${operationNames}</p>
+      <aside class="example-card" aria-label="Unscored warm-up">
+        <span class="example-card__label">Warm-up · Unscored</span>
+        <strong aria-live="polite"><span aria-label="${escapeHtml(speakExpression(problem))}">${escapeHtml(formatExpression(problem))}</span> = <span id="warmup-answer" hidden>${escapeHtml(problem.answer)}</span></strong>
+        <div class="warmup-actions">
+          <button type="button" data-action="show-warmup" aria-expanded="false" aria-controls="warmup-answer">Show answer</button>
+          <button type="button" data-action="next-warmup">Next example <span aria-hidden="true">↻</span></button>
+        </div>
+        <p data-summary>${escapeHtml(formatConfigSummary(config, true))}</p>
         ${largeAnswer ? '<p class="example-warning"><span aria-hidden="true">!</span> This setup can create very large answers.</p>' : ''}
       </aside>
     `
@@ -1012,8 +1027,12 @@ export class MathTrainingApp {
             </div>
           </div>
           <div class="session-quick-controls">
-            <button class="auto-next-toggle" type="button" data-action="toggle-auto-advance" aria-label="Auto-next ${this.state.preferences.autoAdvance ? 'On' : 'Off'}" aria-pressed="${this.state.preferences.autoAdvance}"><span aria-hidden="true">${this.state.preferences.autoAdvance ? '⚡' : 'Ⅱ'}</span><span>Auto-next <strong>${this.state.preferences.autoAdvance ? 'On' : 'Off'}</strong></span></button>
-            <button class="timer-visibility-toggle" type="button" data-action="toggle-timers" aria-label="Timers ${this.state.preferences.hideTimers ? 'Hidden' : 'Shown'}" aria-pressed="${this.state.preferences.hideTimers}"><span aria-hidden="true">${this.state.preferences.hideTimers ? '◌' : '◷'}</span><span>Timers <strong>${this.state.preferences.hideTimers ? 'Hidden' : 'Shown'}</strong></span></button>
+            <button class="auto-next-toggle" type="button" data-action="toggle-auto-advance" aria-pressed="${this.state.preferences.autoAdvance}">
+              ${icon(this.state.preferences.autoAdvance ? 'quick-win' : 'pause')}<span>Auto-next <strong>${this.state.preferences.autoAdvance ? 'On' : 'Off'}</strong></span>
+            </button>
+            <button class="timer-visibility-toggle" type="button" data-action="toggle-timers" aria-pressed="${this.state.preferences.hideTimers}">
+              ${icon(this.state.preferences.hideTimers ? 'timer-hidden' : 'timer')}<span>Timers <strong>${this.state.preferences.hideTimers ? 'Hidden' : 'Shown'}</strong></span>
+            </button>
           </div>
           <dl class="session-metrics">
             <div><dt>Session time</dt><dd id="elapsed-time">${this.state.preferences.hideTimers ? 'Hidden' : formatDuration(getElapsedMs(session, this.now()))}</dd></div>
@@ -1787,17 +1806,18 @@ export class MathTrainingApp {
     }
   }
 
-  private setQuestionCount(value: string, trigger: HTMLElement): void {
-    const count = Number(value)
+  private setQuestionCount(count: number): void {
     if (!Number.isInteger(count) || count < 1 || count > 50) return
+    const input = this.root.querySelector<HTMLInputElement>('#problem-count')
+    if (input && input.valueAsNumber !== count) input.value = String(count)
+    if (count === this.state.settings.problemCount) return
     this.state = { ...this.state, settings: { ...this.state.settings, problemCount: count } }
-    this.persist()
-    this.render()
+    this.persist(true)
+    this.updateQuestionCountPresets()
+    this.updatePracticePresetSelection()
+    const summary = this.root.querySelector<HTMLElement>('[data-summary]')
+    if (summary) summary.textContent = formatConfigSummary(this.state.settings, true)
     void this.refreshHistory()
-    window.requestAnimationFrame(() => {
-      this.root.querySelector<HTMLElement>(`[data-action="question-count"][data-value="${count}"]`)?.focus()
-    })
-    void trigger
   }
 
   private updateSession(update: (session: TrainingSession) => TrainingSession): boolean {
@@ -1844,11 +1864,7 @@ export class MathTrainingApp {
       const active = button.dataset.preset === selectedPreset
       button.classList.toggle('practice-preset--active', active)
       button.setAttribute('aria-pressed', String(active))
-      const action = button.querySelector<HTMLElement>('b')
-      if (action) action.textContent = active ? 'Selected · Start →' : 'Start challenge →'
     }
-    const state = this.root.querySelector<HTMLElement>('.preset-state')
-    if (state) state.textContent = selectedPreset === 'custom' ? 'Custom setup' : 'Preset selected'
   }
 
   private updateSetupExample(): void {
@@ -1857,13 +1873,16 @@ export class MathTrainingApp {
   }
 
   private updateTimerText(): void {
-    const timer = this.root.querySelector<HTMLElement>('#elapsed-time')
-    if (timer && this.state.session) timer.textContent = this.state.preferences.hideTimers ? 'Hidden' : formatDuration(getElapsedMs(this.state.session, this.now()))
-    const questionTimer = this.root.querySelector<HTMLElement>('#question-time')
-    if (questionTimer && this.state.session) {
-      const elapsed = getCurrentProblemElapsedMs(this.state.session, this.now())
-      questionTimer.textContent = this.state.preferences.hideTimers ? 'Hidden' : elapsed === null ? '—' : formatDuration(elapsed)
+    const session = this.state.session
+    if (!session || this.state.preferences.hideTimers) return
+    const now = this.now()
+    const update = (id: string, elapsed: number | null): void => {
+      const timer = this.root.querySelector<HTMLElement>(id)
+      const text = elapsed === null ? '—' : formatDuration(elapsed)
+      if (timer && timer.textContent !== text) timer.textContent = text
     }
+    update('#elapsed-time', getElapsedMs(session, now))
+    update('#question-time', getCurrentProblemElapsedMs(session, now))
   }
 
   private persist(force = false): boolean {
@@ -2071,7 +2090,6 @@ function settingsSeed(config: TrainingConfig): number {
     config.minDigits * 1_000_003 +
     config.maxDigits * 100_003 +
     config.operatorCount * 10_007 +
-    config.problemCount * 101 +
     operationValue +
     (config.operationMode === 'mixed' ? 7_919 : 0)
   )
@@ -2094,9 +2112,10 @@ function digitRangeShort(config: TrainingConfig): string {
     : `${config.minDigits}–${config.maxDigits} digits`
 }
 
-function formatConfigSummary(config: TrainingConfig): string {
+function formatConfigSummary(config: TrainingConfig, compact = false): string {
   const operations = config.operations.map((operation) => OPERATION_DETAILS[operation].shortLabel).join(', ')
-  return `${config.problemCount} ${pluralize(config.problemCount, 'question')} · ${config.challenge === 'random' ? 'Random' : `Level ${config.challenge}`} · ${digitRangeShort(config)} · ${config.operatorCount} ${pluralize(config.operatorCount, 'operator')} · ${config.operationMode === 'mixed' ? 'Mixed' : 'Same'} · ${operations}`
+  const pattern = compact && config.operatorCount === 1 ? '' : `${config.operatorCount} ${pluralize(config.operatorCount, 'operator')} · ${config.operationMode === 'mixed' ? 'Mixed' : 'Same'} · `
+  return `${config.problemCount} ${pluralize(config.problemCount, 'question')} · ${config.challenge === 'random' ? 'Random' : `Level ${config.challenge}`} · ${digitRangeShort(config)} · ${pattern}${operations}`
 }
 
 const CHALLENGE_OPTIONS: ReadonlyArray<{ value: ChallengeLevel; title: string; detail: string }> = [
@@ -2116,7 +2135,7 @@ function parseChallengeLevel(value: string): ChallengeLevel {
 
 function challengeDescription(challenge: ChallengeLevel): string {
   return challenge === 'random'
-    ? 'Random keeps the original seeded mix and its existing personal history.'
+    ? 'Random varies the difficulty from one question to the next.'
     : `Level ${challenge} starts at the approachable side of this level and builds upward. Difficulty is relative to your chosen settings.`
 }
 

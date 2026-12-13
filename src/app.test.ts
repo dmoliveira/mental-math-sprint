@@ -592,7 +592,7 @@ describe('MathTrainingApp lifecycle', () => {
     app.destroy()
   })
 
-  it('starts once and removes timers and listeners on destroy', () => {
+  it('keeps warm-ups unscored, starts one timer for practice and cleans up on destroy', () => {
     const store = createStore({ status: 'empty', state: null })
     const root = document.querySelector<HTMLElement>('#app')!
     const app = new MathTrainingApp(root, { store, now: () => 1_000 })
@@ -602,6 +602,15 @@ describe('MathTrainingApp lifecycle', () => {
     app.start()
     app.start()
     expect(store.load).toHaveBeenCalledTimes(1)
+    const answer = root.querySelector<HTMLElement>('#warmup-answer')!
+    expect(answer.hidden).toBe(true)
+    root.querySelector<HTMLButtonElement>('[data-action="show-warmup"]')!.click()
+    expect(answer.hidden).toBe(false)
+    root.querySelector<HTMLButtonElement>('[data-action="next-warmup"]')!.click()
+    expect(root.querySelector<HTMLElement>('#warmup-answer')!.hidden).toBe(true)
+    expect(intervalSpy).not.toHaveBeenCalled()
+    root.querySelector<HTMLButtonElement>('.setup-start')!.click()
+    expect(root.querySelector('#answer-input')).not.toBeNull()
     expect(intervalSpy).toHaveBeenCalledOnce()
 
     app.destroy()

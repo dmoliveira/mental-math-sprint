@@ -1,13 +1,17 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      package_pages:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  pages: read
 
 jobs:
   checks:
@@ -18,6 +22,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -38,4 +44,14 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run browser checks
-        run: npm run test:e2e
+        run: npm run test:dist
+
+      - name: Configure GitHub Pages
+        if: inputs.package_pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload tested site
+        if: inputs.package_pages
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://dmoliveira.github.io/mental-math-sprint/"><img alt="Live on GitHub Pages" src="https://img.shields.io/badge/live-GitHub%20Pages-245C4F?style=for-the-badge&logo=github" /></a>
-  <a href="https://github.com/dmoliveira/mental-math-sprint/actions/workflows/ci.yml"><img alt="Continuous integration" src="https://img.shields.io/github/actions/workflow/status/dmoliveira/mental-math-sprint/ci.yml?branch=main&style=for-the-badge&label=checks" /></a>
+  <a href="https://github.com/dmoliveira/mental-math-sprint/actions/workflows/ci.yml"><img alt="Pull request checks" src="https://img.shields.io/github/actions/workflow/status/dmoliveira/mental-math-sprint/ci.yml?event=pull_request&style=for-the-badge&label=PR%20checks" /></a>
   <a href="https://github.com/dmoliveira/mental-math-sprint/actions/workflows/pages.yml"><img alt="GitHub Pages deployment" src="https://img.shields.io/github/actions/workflow/status/dmoliveira/mental-math-sprint/pages.yml?branch=main&style=for-the-badge&label=pages" /></a>
   <a href="./LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-F4B860?style=for-the-badge" /></a>
 </p>
@@ -20,6 +20,7 @@ A fast, private browser game for sharpening mental arithmetic. Configure a sprin
 | | Feature | What it gives you |
 | --- | --- | --- |
 | 🎛️ | **Flexible sessions** | Choose 1–5 digit operands, 1–4 operators, and 1–50 questions. |
+| 🔎 | **Unscored warm-ups** | Try examples from your setup and reveal answers before starting the clock. |
 | 🧭 | **Progressive challenge paths** | Keep the original Random mix or choose Levels 1–5 for a deterministic easy-to-hard ramp within your settings. |
 | ➕➖ | **Four operations** | Practise addition, subtraction, multiplication, and exact division. |
 | 🔀 | **Same or mixed** | Repeat one operation or combine selected operations with standard precedence. |
@@ -116,7 +117,7 @@ The app is a dependency-light Vite + TypeScript static site. It has no backend a
 
 ## Deployment 🌍
 
-Every merge to `main` runs the complete validation suite and deploys `dist/` through the official GitHub Pages Actions flow. The Vite base is fixed to `/mental-math-sprint/` for this project site.
+Pull requests and Pages both run the same CI workflow. On `main`, Pages publishes the `dist/` folder that passed browser testing at `/mental-math-sprint/`.
 
 - Live app: <https://dmoliveira.github.io/mental-math-sprint/>
 - Deployment workflow: [`.github/workflows/pages.yml`](./.github/workflows/pages.yml)
